@@ -2896,7 +2896,7 @@ document.addEventListener('DOMContentLoaded', () => {
 // ══════════════════════════════════════════
 // CONFIG
 // ══════════════════════════════════════════
-let GAS_URL = localStorage.getItem('gasUrl') || 'https://script.google.com/macros/s/AKfycbzqTkMCYAaexyt_-AKRUYyOMtHiQxadgr2fjKEzOYKAGlQjYv0fjnRv32q2P905Ayh9/exec';
+let GAS_URL = localStorage.getItem('gasUrl') || 'https://script.google.com/macros/s/AKfycbx9y7DT6hP4ZMfgZzthB5RPZJE25TcXVEelSqanAb72SoP8-tII4MAQftxdhM9MZC7y/exec';
 const SCHOOL_NAME = 'โรงเรียนสา';
 const SCHOOL_PROVINCE = 'จังหวัดน่าน';
 const DEPT_CONFIG = {
@@ -2977,19 +2977,16 @@ async function pushToSheets(record) {
   return record;
 }
 
+// ส่งขอเลขหมู่ — เลขที่จริงออกโดยชีต คืน records ที่มีเลขแล้ว (ล้มเหลว → null)
 async function pushBatchToSheets(records) {
-  if (!GAS_URL) return;
+  if (!GAS_URL) return records;
   try {
-    const startConfig = JSON.parse(localStorage.getItem('startConfig') || '{}');
-    await fetch(GAS_URL, { method:'POST', mode:'no-cors', body: JSON.stringify({ action:'addBatch', records, startConfig , token: SECRET_TOKEN}), headers:{'Content-Type':'text/plain'} });
-    console.log(`[pushBatchToSheets] ส่ง ${records.length} รายการ`);
-  } catch(e) { alert("เกิดข้อผิดพลาดในการขอเลขที่ กรุณาตรวจสอบลิงก์ตั้งค่า หรือการเชื่อมต่ออินเทอร์เน็ต: " + e.message); console.error(e);
-    try {
-      const q = JSON.parse(localStorage.getItem('pendingSync') || '[]');
-      records.forEach(r => q.push(r));
-      localStorage.setItem('pendingSync', JSON.stringify(q));
-    } catch {}
-  }
+    const res = await fetch(GAS_URL, { method:'POST', body: JSON.stringify({ action:'addBatch', records, token: SECRET_TOKEN}), headers:{'Content-Type':'text/plain'} });
+    const json = await res.json();
+    if (json.status === 'ok' && Array.isArray(json.records)) return json.records;
+    alert('ขอเลขไม่สำเร็จ: ' + (json.msg || 'ไม่ทราบสาเหตุ'));
+  } catch(e) { alert("เกิดข้อผิดพลาดในการขอเลขที่ กรุณาตรวจสอบลิงก์ตั้งค่า หรือการเชื่อมต่ออินเทอร์เน็ต: " + e.message); console.error(e); }
+  return null;
 }
 
 async function deleteFromSheets(id) {
@@ -3050,6 +3047,14 @@ document.addEventListener('DOMContentLoaded', () => {
     }).catch(() => showSyncIndicator(false));
   }
   window.addEventListener('online', () => { if (GAS_URL) flushPendingSync(); });
+  // กลับมาที่แท็บที่เปิดค้างไว้ → ดึงข้อมูลล่าสุดใหม่ ไม่ให้เห็นเลขเก่า
+  let lastVisibleSync = Date.now();
+  document.addEventListener('visibilitychange', () => {
+    if (document.visibilityState !== 'visible' || !GAS_URL) return;
+    if (Date.now() - lastVisibleSync < 60000) return;
+    lastVisibleSync = Date.now();
+    syncFromSheets().then(synced => { if (synced) updateAdminStats(); });
+  });
 });
 
 function getThaiBE(dateStr) {
@@ -3514,7 +3519,7 @@ async function submitBatch() {
   const cfg       = DEPT_CONFIG[dept];
   let   nextNum   = getNextNumber(dept, year);
   const timestamp = new Date().toLocaleString('th-TH');
-  const records   = batchRows.map((r, i) => ({
+  const draft     = batchRows.map((r, i) => ({
     id:       Date.now() + i,
     memoNum:  `${cfg.prefix}${String(nextNum+i).padStart(3,'0')}/${year}`,
     name:     r.name,
@@ -3523,10 +3528,11 @@ async function submitBatch() {
     date:     dateVal,
     timestamp
   }));
+  const records = await pushBatchToSheets(draft);
+  if (!records) { hideLoading(); showToast('ขอเลขไม่สำเร็จ ยังไม่มีการออกเลข กรุณาลองใหม่', 'error'); return; }
   const data = loadData();
   records.forEach(r => data.unshift(r));
   saveData(data);
-  await pushBatchToSheets(records);
   batchResults = records;
   updateAdminStats();
   hideLoading();
