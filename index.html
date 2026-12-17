@@ -3044,7 +3044,9 @@ document.addEventListener('DOMContentLoaded', () => {
         updateDeptPreview();
         updateOrderPreview();
         updateBookPreview();
-        showToast(`ซิงค์ข้อมูลสำเร็จ (${synced.length} รายการ)`, 'success'); 
+        showToast(`ซิงค์ข้อมูลสำเร็จ (${synced.length} รายการ)`, 'success');
+      } else {
+        showToast('ดึงข้อมูลจาก Google Sheets ไม่สำเร็จ — ข้อมูลที่เห็นอาจไม่ล่าสุด', 'error');
       }
       flushPendingSync();
     }).catch(() => showSyncIndicator(false));
@@ -3621,7 +3623,18 @@ function resetBatchPage() {
 // REPORT MODAL
 // ══════════════════════════════════════════
 window.currentReportSystem = 'memo';
-function openReportModal(sys = 'memo') { window.currentReportSystem = sys; onPeriodChange(); updateReportPreview(); document.getElementById('reportOverlay').classList.add('show'); }
+async function openReportModal(sys = 'memo') {
+  window.currentReportSystem = sys;
+  // รายงานบันทึกข้อความ: ดึงข้อมูลล่าสุดจากชีตก่อนเสมอ ไม่ใช้ข้อมูลเก่าในเครื่อง
+  if (sys === 'memo' && GAS_URL) {
+    showLoading('กำลังดึงข้อมูลล่าสุด...');
+    const synced = await syncFromSheets();
+    hideLoading();
+    if (synced) updateAdminStats();
+    else showToast('ดึงข้อมูลล่าสุดไม่สำเร็จ — รายงานอาจไม่ครบ', 'error');
+  }
+  onPeriodChange(); updateReportPreview(); document.getElementById('reportOverlay').classList.add('show');
+}
 function closeReportModal() { document.getElementById('reportOverlay').classList.remove('show'); }
 
 function onPeriodChange() {
