@@ -2932,7 +2932,16 @@ function loadData() {
 }
 function saveData(data) { localStorage.setItem('memoData', JSON.stringify(data)); }
 
-async function syncFromSheets() {
+// ถ้าลิงก์ที่เครื่องบันทึกไว้ใช้ไม่ได้ (เช่น ถูกเก็บถาวร) → สลับกลับไปใช้ลิงก์หลักอัตโนมัติ
+async function syncFromSheets(noFallback) {
+  const result = await syncFromSheetsOnce();
+  if (result !== null || noFallback || GAS_URL === DEFAULT_GAS_URL) return result;
+  console.warn('ลิงก์ที่บันทึกไว้ใช้ไม่ได้ สลับไปใช้ลิงก์หลัก:', GAS_URL);
+  localStorage.removeItem('gasUrl');
+  GAS_URL = DEFAULT_GAS_URL;
+  return syncFromSheetsOnce();
+}
+async function syncFromSheetsOnce() {
   if (!GAS_URL) return null;
   return new Promise((resolve) => {
     const cbName = 'gasCallback_' + Date.now();
@@ -3952,7 +3961,7 @@ async function testGasUrl() {
   const statusEl = document.getElementById('gasUrlStatus');
   statusEl.innerHTML = '⏳ กำลังทดสอบ...';
   const oldUrl = GAS_URL; GAS_URL = url;
-  const result = await syncFromSheets(); GAS_URL = oldUrl;
+  const result = await syncFromSheets(true); GAS_URL = oldUrl;
   if (result !== null) { statusEl.innerHTML = `<span style="color:#059669;">✅ สำเร็จ! พบ ${result.length} รายการ</span>`; showToast('เชื่อมต่อ Google Sheets ได้', 'success'); }
   else { statusEl.innerHTML = `<span style="color:#ef4444;">❌ เชื่อมต่อไม่ได้</span>`; showToast('เชื่อมต่อไม่ได้', 'error'); }
 }
