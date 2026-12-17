@@ -2896,7 +2896,11 @@ document.addEventListener('DOMContentLoaded', () => {
 // ══════════════════════════════════════════
 // CONFIG
 // ══════════════════════════════════════════
-let GAS_URL = localStorage.getItem('gasUrl') || 'https://script.google.com/macros/s/AKfycbx9y7DT6hP4ZMfgZzthB5RPZJE25TcXVEelSqanAb72SoP8-tII4MAQftxdhM9MZC7y/exec';
+const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbx9y7DT6hP4ZMfgZzthB5RPZJE25TcXVEelSqanAb72SoP8-tII4MAQftxdhM9MZC7y/exec';
+// ลิงก์เก่าที่เลิกใช้แล้ว — เครื่องที่เคยบันทึกไว้จะถูกย้ายมาใช้ลิงก์ใหม่อัตโนมัติ
+const OLD_GAS_IDS = ['AKfycbzqTkMCYAaexyt_-AKRUYyOMtHiQxadgr2fjKEzOYKAGlQjYv0fjnRv32q2P905Ayh9'];
+if (OLD_GAS_IDS.some(id => (localStorage.getItem('gasUrl') || '').includes(id))) localStorage.removeItem('gasUrl');
+let GAS_URL = localStorage.getItem('gasUrl') || DEFAULT_GAS_URL;
 const SCHOOL_NAME = 'โรงเรียนสา';
 const SCHOOL_PROVINCE = 'จังหวัดน่าน';
 const DEPT_CONFIG = {
