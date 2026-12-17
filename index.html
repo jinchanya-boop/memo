@@ -2897,10 +2897,9 @@ document.addEventListener('DOMContentLoaded', () => {
 // CONFIG
 // ══════════════════════════════════════════
 const DEFAULT_GAS_URL = 'https://script.google.com/macros/s/AKfycbx9y7DT6hP4ZMfgZzthB5RPZJE25TcXVEelSqanAb72SoP8-tII4MAQftxdhM9MZC7y/exec';
-// ลิงก์เก่าที่เลิกใช้แล้ว — เครื่องที่เคยบันทึกไว้จะถูกย้ายมาใช้ลิงก์ใหม่อัตโนมัติ
-const OLD_GAS_IDS = ['AKfycbzqTkMCYAaexyt_-AKRUYyOMtHiQxadgr2fjKEzOYKAGlQjYv0fjnRv32q2P905Ayh9'];
-if (OLD_GAS_IDS.some(id => (localStorage.getItem('gasUrl') || '').includes(id))) localStorage.removeItem('gasUrl');
-let GAS_URL = localStorage.getItem('gasUrl') || DEFAULT_GAS_URL;
+// ทุกเครื่องใช้ลิงก์เดียวกันจากหน้าเว็บเสมอ — ลบลิงก์ที่เครื่องเคยบันทึกไว้ทิ้ง
+localStorage.removeItem('gasUrl');
+let GAS_URL = DEFAULT_GAS_URL;
 const SCHOOL_NAME = 'โรงเรียนสา';
 const SCHOOL_PROVINCE = 'จังหวัดน่าน';
 const DEPT_CONFIG = {
@@ -2932,16 +2931,7 @@ function loadData() {
 }
 function saveData(data) { localStorage.setItem('memoData', JSON.stringify(data)); }
 
-// ถ้าลิงก์ที่เครื่องบันทึกไว้ใช้ไม่ได้ (เช่น ถูกเก็บถาวร) → สลับกลับไปใช้ลิงก์หลักอัตโนมัติ
-async function syncFromSheets(noFallback) {
-  const result = await syncFromSheetsOnce();
-  if (result !== null || noFallback || GAS_URL === DEFAULT_GAS_URL) return result;
-  console.warn('ลิงก์ที่บันทึกไว้ใช้ไม่ได้ สลับไปใช้ลิงก์หลัก:', GAS_URL);
-  localStorage.removeItem('gasUrl');
-  GAS_URL = DEFAULT_GAS_URL;
-  return syncFromSheetsOnce();
-}
-async function syncFromSheetsOnce() {
+async function syncFromSheets() {
   if (!GAS_URL) return null;
   return new Promise((resolve) => {
     const cbName = 'gasCallback_' + Date.now();
@@ -3946,12 +3936,13 @@ async function buildSummaryPDF(report) {
 // ══════════════════════════════════════════
 function initGasUrlInput() {
   const inp = document.getElementById('gasUrlInput');
-  if (inp) { inp.value = localStorage.getItem('gasUrl') || ''; updateGasStatus(); }
+  if (inp) { inp.value = GAS_URL; updateGasStatus(); }
 }
+// ลิงก์หลักกำหนดไว้ใน DEFAULT_GAS_URL — ที่นี่เปลี่ยนได้เฉพาะชั่วคราวจนกว่าจะรีเฟรชหน้า
 function saveGasUrl() {
   const url = document.getElementById('gasUrlInput').value.trim();
   if (url && !url.startsWith('https://script.google.com')) { showToast('URL ไม่ถูกต้อง', 'error'); return; }
-  localStorage.setItem('gasUrl', url); GAS_URL = url; updateGasStatus();
+  GAS_URL = url || DEFAULT_GAS_URL; updateGasStatus();
   if (url) { showToast('บันทึก GAS URL แล้ว กำลัง sync...', 'success'); syncFromSheets().then(d => { if(d) { updateAdminStats(); showToast(`Sync สำเร็จ ${d.length} รายการ`, 'success'); } }); }
   else showToast('ลบ GAS URL แล้ว', 'success');
 }
@@ -3961,13 +3952,13 @@ async function testGasUrl() {
   const statusEl = document.getElementById('gasUrlStatus');
   statusEl.innerHTML = '⏳ กำลังทดสอบ...';
   const oldUrl = GAS_URL; GAS_URL = url;
-  const result = await syncFromSheets(true); GAS_URL = oldUrl;
+  const result = await syncFromSheets(); GAS_URL = oldUrl;
   if (result !== null) { statusEl.innerHTML = `<span style="color:#059669;">✅ สำเร็จ! พบ ${result.length} รายการ</span>`; showToast('เชื่อมต่อ Google Sheets ได้', 'success'); }
   else { statusEl.innerHTML = `<span style="color:#ef4444;">❌ เชื่อมต่อไม่ได้</span>`; showToast('เชื่อมต่อไม่ได้', 'error'); }
 }
 function updateGasStatus() {
   const statusEl = document.getElementById('gasUrlStatus'); if (!statusEl) return;
-  const url = localStorage.getItem('gasUrl') || '';
+  const url = GAS_URL;
   statusEl.innerHTML = url
     ? `<span style="color:#059669;">✅ เชื่อมต่ออยู่:</span> <span style="font-size:11px;color:#6b7280;word-break:break-all;">${url.substring(0,60)}...</span>`
     : '<span style="color:#f59e0b;">⚠️ ยังไม่ได้เชื่อมต่อ Google Sheets</span>';
