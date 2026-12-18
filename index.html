@@ -2931,36 +2931,29 @@ function loadData() {
 }
 function saveData(data) { localStorage.setItem('memoData', JSON.stringify(data)); }
 
-async function syncFromSheets() {
+// ดึงข้อมูลจาก Google Sheets ด้วย fetch แบบไม่ส่งคุกกี้บัญชี Google
+// (เครื่องที่ล็อกอินบัญชี Google ไว้ JSONP แบบเดิมจะโดนพาไปหน้าเลือกบัญชีและดึงข้อมูลไม่ได้)
+async function gasGet(action) {
   if (!GAS_URL) return null;
-  return new Promise((resolve) => {
-    const cbName = 'gasCallback_' + Date.now();
-    const timeout = setTimeout(() => {
-      delete window[cbName];
-      const el = document.getElementById('gas-jsonp-script');
-      if (el) el.remove();
-      resolve(null);
-    }, 20000);
-    window[cbName] = function(json) {
-      clearTimeout(timeout);
-      delete window[cbName];
-      const el = document.getElementById('gas-jsonp-script');
-      if (el) el.remove();
-      try {
-        if (json.status === 'ok' && Array.isArray(json.data)) {
-          const normalized = json.data.map(r => ({ ...r, date: normalizeDateField(r.date), id: String(r.id) }));
-          saveData(normalized);
-          if (json.startConfig) localStorage.setItem('startConfig', JSON.stringify(json.startConfig));
-          resolve(normalized);
-        } else { resolve(null); }
-      } catch(e) { alert("เกิดข้อผิดพลาดในการขอเลขที่ กรุณาตรวจสอบลิงก์ตั้งค่า หรือการเชื่อมต่ออินเทอร์เน็ต: " + e.message); console.error(e); resolve(null); }
-    };
-    const script = document.createElement('script');
-    script.id = 'gas-jsonp-script';
-    script.src = GAS_URL + '?action=getAll&callback=' + cbName + '&token=' + SECRET_TOKEN;
-    script.onerror = () => { clearTimeout(timeout); resolve(null); };
-    document.head.appendChild(script);
-  });
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), 20000);
+  try {
+    const url = GAS_URL + '?action=' + action + '&token=' + encodeURIComponent(SECRET_TOKEN) + '&_=' + Date.now();
+    const res = await fetch(url, { credentials: 'omit', cache: 'no-store', signal: ctrl.signal });
+    const text = await res.text();
+    const m = text.match(/^[\w$.]+\(([\s\S]*)\);?\s*$/);
+    return JSON.parse(m ? m[1] : text);
+  } catch (e) { console.error('[gasGet ' + action + ']', e); return null; }
+  finally { clearTimeout(timer); }
+}
+
+async function syncFromSheets() {
+  const json = await gasGet('getAll');
+  if (!json || json.status !== 'ok' || !Array.isArray(json.data)) return null;
+  const normalized = json.data.map(r => ({ ...r, date: normalizeDateField(r.date), id: String(r.id) }));
+  saveData(normalized);
+  if (json.startConfig) localStorage.setItem('startConfig', JSON.stringify(json.startConfig));
+  return normalized;
 }
 
 async function pushToSheets(record) {
@@ -4827,39 +4820,18 @@ document.addEventListener('DOMContentLoaded', () => {
   
   // Sync order/book from sheets
   if (GAS_URL) {
-    // Sync orders
-    const cbOrder = 'gasOrderCb_' + Date.now();
-    const tOrder = setTimeout(() => { delete window[cbOrder]; const el = document.getElementById('gas-order-jsonp'); if(el) el.remove(); }, 20000);
-    window[cbOrder] = function(json) {
-      clearTimeout(tOrder);
-      delete window[cbOrder];
-      const el = document.getElementById('gas-order-jsonp'); if (el) el.remove();
-      if (json.status === 'ok' && Array.isArray(json.data)) {
+    gasGet('getOrders').then(json => {
+      if (json && json.status === 'ok' && Array.isArray(json.data)) {
         saveOrderData(json.data.map(r => ({ ...r, date: normalizeDateField(r.date), id: String(r.id) })));
         updateOrderStats();
       }
-    };
-    const s1 = document.createElement('script');
-    s1.id = 'gas-order-jsonp';
-    s1.src = GAS_URL + '?action=getOrders&callback=' + cbOrder + '&token=' + SECRET_TOKEN;
-    document.head.appendChild(s1);
-    
-    // Sync books
-    const cbBook = 'gasBookCb_' + Date.now();
-    const tBook = setTimeout(() => { delete window[cbBook]; const el = document.getElementById('gas-book-jsonp'); if(el) el.remove(); }, 20000);
-    window[cbBook] = function(json) {
-      clearTimeout(tBook);
-      delete window[cbBook];
-      const el = document.getElementById('gas-book-jsonp'); if (el) el.remove();
-      if (json.status === 'ok' && Array.isArray(json.data)) {
+    });
+    gasGet('getBooks').then(json => {
+      if (json && json.status === 'ok' && Array.isArray(json.data)) {
         saveBookData(json.data.map(r => ({ ...r, date: normalizeDateField(r.date), id: String(r.id) })));
         updateBookStats();
       }
-    };
-    const s2 = document.createElement('script');
-    s2.id = 'gas-book-jsonp';
-    s2.src = GAS_URL + '?action=getBooks&callback=' + cbBook + '&token=' + SECRET_TOKEN;
-    document.head.appendChild(s2);
+    });
   }
 });
 
