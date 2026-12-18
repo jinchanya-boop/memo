@@ -2901,7 +2901,7 @@ document.addEventListener('DOMContentLoaded', () => {
       <button onclick="closeInsertMemo()" style="background:var(--gray-100);border:none;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:16px;color:var(--gray-500);">✕</button>
     </div>
     <div class="responsive-grid-2" style="margin-bottom:14px;">
-      <label class="period-btn"><input type="radio" name="im-mode" value="insert" checked onchange="onInsertMemoBaseChange()"><span class="period-icon">➕</span><span class="period-label">แทรกเลขใหม่</span><span style="font-size:11px;color:var(--gray-500);">เช่น ผง020/1/2570</span></label>
+      <label class="period-btn"><input type="radio" name="im-mode" value="insert" checked onchange="onInsertMemoBaseChange()"><span class="period-icon">➕</span><span class="period-label">แทรกเลขใหม่</span><span style="font-size:11px;color:var(--gray-500);">เช่น ผง020.1/2570</span></label>
       <label class="period-btn"><input type="radio" name="im-mode" value="subject" onchange="onInsertMemoBaseChange()"><span class="period-icon">📎</span><span class="period-label">เพิ่มเรื่องในเลขเดิม</span><span style="font-size:11px;color:var(--gray-500);">ใช้เลขเดียวกัน</span></label>
     </div>
     <div class="form-group" style="margin-bottom:10px;">
@@ -2913,6 +2913,12 @@ document.addEventListener('DOMContentLoaded', () => {
     <div class="form-grid">
       <div class="form-group"><label class="form-label">ชื่อ-สกุล <span class="req">*</span></label><input class="form-input" id="im-name" type="text"></div>
       <div class="form-group"><label class="form-label">ตำแหน่ง <span class="req">*</span></label><input class="form-input" id="im-position" type="text"></div>
+      <div class="form-group"><label class="form-label">ฝ่าย/งานที่ขอ <span class="req">*</span></label><input class="form-input" id="im-reqdept" list="im-reqdept-list" placeholder="เลือกหรือพิมพ์ชื่อฝ่าย/งาน" autocomplete="off">
+        <datalist id="im-reqdept-list">
+          <option value="ฝ่ายวิชาการ"><option value="ฝ่ายบุคคล"><option value="ฝ่ายงบประมาณ"><option value="ฝ่ายบริหารทั่วไป"><option value="งานแผนงาน">
+          <option value="ภาษาไทย"><option value="คณิตศาสตร์"><option value="วิทยาศาสตร์และเทคโนโลยี"><option value="สังคมศึกษาฯ"><option value="สุขศึกษาและพลศึกษา"><option value="ศิลปะ"><option value="การงานอาชีพ"><option value="ภาษาต่างประเทศ"><option value="กิจกรรมพัฒนาผู้เรียน"><option value="งานแนะแนว"><option value="งานสารสนเทศ">
+        </datalist>
+      </div>
       <div class="form-group"><label class="form-label">วันที่ <span class="req">*</span></label><input class="form-input" id="im-date" type="date"></div>
       <div class="form-group form-full"><label class="form-label">เรื่อง <span class="req">*</span></label><input class="form-input" id="im-subject" type="text" placeholder="ชื่อเรื่อง"></div>
       <div class="form-group form-full"><label class="form-label">รายละเอียดเพิ่มเติม</label><textarea class="form-textarea" id="im-desc" style="min-height:60px;"></textarea></div>
@@ -3206,7 +3212,7 @@ function populateResult(r) {
   if (!r) return;
   document.getElementById('r-memoNum').textContent = r.memoNum;
   document.getElementById('r-dept').textContent = r.dept;
-  document.getElementById('r-deptFull').textContent = r.dept;
+  document.getElementById('r-deptFull').textContent = (r.reqDept && r.reqDept !== r.dept) ? `${r.dept} (ขอโดย ${r.reqDept})` : r.dept;
   document.getElementById('r-name').textContent = r.name;
   document.getElementById('r-position').textContent = r.position;
   document.getElementById('r-subject').textContent = r.subject;
@@ -3307,9 +3313,9 @@ function updateAdminStats() {
 // ══════════════════════════════════════════
 // แทรกเลข / เพิ่มเรื่องในเลขเดิม (แอดมิน)
 // ══════════════════════════════════════════
-// "ผง020/2570" หรือ "ผง020/1/2570" → { prefix, main, mainStr, sub, year }
+// "ผง020/2570" หรือ "ผง020.1/2570" → { prefix, main, mainStr, sub, year }
 function parseMemoNum(s) {
-  const m = String(s || '').trim().match(/^(\D+)(\d+)(?:\/(\d+))?\/(\d{4})$/);
+  const m = String(s || '').trim().match(/^(\D+)(\d+)(?:[./](\d+))?\/(\d{4})$/);
   if (!m) return null;
   return { prefix: m[1], mainStr: m[2], main: parseInt(m[2], 10), sub: m[3] ? parseInt(m[3], 10) : 0, year: m[4] };
 }
@@ -3346,10 +3352,13 @@ function mergeSameNumber(rows) {
     g.position = uniq(g.items.map(x => x.position));
     g.date = g.items[0].date;
     g.subjects = g.items.map(x => x.subject || '-');
+    // แต่ละเรื่องใครขอ ฝ่ายไหน — ใช้แสดงในรายงานเมื่อเลขเดียวมีหลายเรื่อง
+    g.subjectBy = g.items.map(x => [x.name, x.reqDept || x.dept].filter(Boolean).join(' • '));
   });
   return out;
 }
 
+let _imLastBase = '';
 function getInsertMode() { return document.querySelector('input[name="im-mode"]:checked').value; }
 
 function findBaseMemo(base) {
@@ -3365,7 +3374,8 @@ function openInsertMemo() {
     if (pwd !== getAdminPwd()) { showToast('รหัสผ่านไม่ถูกต้อง', 'error'); return; }
     sessionStorage.setItem('adminAuth', 'true');
   }
-  ['im-base','im-name','im-position','im-subject','im-desc'].forEach(id => document.getElementById(id).value = '');
+  ['im-base','im-name','im-position','im-reqdept','im-subject','im-desc'].forEach(id => document.getElementById(id).value = '');
+  _imLastBase = '';
   document.getElementById('im-date').value = new Date().toISOString().split('T')[0];
   document.querySelector('input[name="im-mode"][value="insert"]').checked = true;
   onInsertMemoBaseChange();
@@ -3393,13 +3403,14 @@ function onInsertMemoBaseChange() {
     if (!p || p.sub) { info.innerHTML = '<span style="color:#ef4444;">❌ แทรกได้เฉพาะต่อจากเลขหลัก เช่น ผง020/2570</span>'; return; }
     let maxSub = 0;
     loadData().forEach(r => { const q = parseMemoNum(r.memoNum); if (q && q.sub && q.prefix === p.prefix && q.main === p.main && q.year === p.year) maxSub = Math.max(maxSub, q.sub); });
-    resultNum = `${p.prefix}${p.mainStr}/${maxSub + 1}/${p.year}`;
-  } else {
-    // เพิ่มเรื่องในเลขเดิม: ใช้ข้อมูลผู้ขอจากเลขเดิมเป็นค่าเริ่มต้น
-    document.getElementById('im-name').value = rec.name || '';
-    document.getElementById('im-position').value = rec.position || '';
+    resultNum = `${p.prefix}${p.mainStr}.${maxSub + 1}/${p.year}`;
   }
-  if (rec.date) document.getElementById('im-date').value = rec.date;
+  // เลือกเลขใหม่ → ตั้งค่าเริ่มต้นฝ่ายที่ขอ = ฝ่ายเจ้าของเลข และวันที่ตามเลขเดิม (แก้ได้)
+  if (_imLastBase !== base) {
+    _imLastBase = base;
+    document.getElementById('im-reqdept').value = rec.dept || '';
+    if (rec.date) document.getElementById('im-date').value = rec.date;
+  }
   info.innerHTML = `<div><b>${rec.memoNum}</b> — ${rec.dept}</div>
     <div style="color:var(--gray-500);font-size:12px;">${rec.name} | ${rec.subject} | ${formatThaiDate(rec.date)}</div>
     <div style="margin-top:6px;">เลขที่จะได้: <b style="color:#7c3aed;font-family:'Kanit',sans-serif;font-size:16px;">${resultNum}</b></div>`;
@@ -3410,17 +3421,18 @@ async function submitInsertMemo() {
   const base     = document.getElementById('im-base').value.trim();
   const name     = document.getElementById('im-name').value.trim();
   const position = document.getElementById('im-position').value.trim();
+  const reqDept  = document.getElementById('im-reqdept').value.trim();
   const date     = document.getElementById('im-date').value;
   const subject  = document.getElementById('im-subject').value.trim();
   const desc     = document.getElementById('im-desc').value.trim();
-  if (!base || !name || !position || !date || !subject) { showToast('กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน', 'error'); return; }
+  if (!base || !name || !position || !reqDept || !date || !subject) { showToast('กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน', 'error'); return; }
   const rec = findBaseMemo(base);
   if (!rec) { showToast('ไม่พบเลขที่ ' + base + ' ในระบบ', 'error'); return; }
   if (mode === 'insert' && (!parseMemoNum(base) || parseMemoNum(base).sub)) { showToast('แทรกได้เฉพาะต่อจากเลขหลัก', 'error'); return; }
   if (!GAS_URL) { showToast('ยังไม่ได้เชื่อมต่อ Google Sheets', 'error'); return; }
 
   showLoading(mode === 'insert' ? 'กำลังออกเลขแทรก...' : 'กำลังเพิ่มเรื่อง...');
-  const record = { id: Date.now(), baseMemoNum: base, name, position, dept: rec.dept, subject, desc, date, timestamp: new Date().toLocaleString('th-TH') };
+  const record = { id: Date.now(), baseMemoNum: base, name, position, dept: rec.dept, reqDept, subject, desc, date, timestamp: new Date().toLocaleString('th-TH') };
   let json = null;
   try {
     const res = await fetch(GAS_URL, { method:'POST', body: JSON.stringify({ action: mode === 'insert' ? 'insertMemo' : 'addSubject', record, token: SECRET_TOKEN }), headers:{'Content-Type':'text/plain'} });
@@ -3460,7 +3472,7 @@ function renderTable(data) {
       <td><span class="memo-num">${r.memoNum}</span></td>
       <td>${r.name}</td>
       <td style="color:var(--gray-500);font-size:13px;">${r.position}</td>
-      <td><span class="badge badge-${prefix}">${r.dept}</span></td>
+      <td><span class="badge badge-${prefix}">${r.dept}</span>${r.reqDept && r.reqDept !== r.dept ? `<div style="font-size:11px;color:var(--gray-500);margin-top:3px;">ขอโดย: ${r.reqDept}</div>` : ''}</td>
       <td style="max-width:200px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;" title="${r.subject}">${r.subject}</td>
       <td style="font-size:13px;color:var(--gray-500);">${formatThaiDate(r.date)}</td>
       <td>
@@ -3536,8 +3548,8 @@ function clearAllData() {
 function exportExcel() {
   const data = filteredRows.length ? filteredRows : loadData();
   if (!data.length) { showToast('ไม่มีข้อมูล', 'error'); return; }
-  const rows = [['เลขที่บันทึก','ชื่อ-สกุล','ตำแหน่ง','ฝ่าย','เรื่อง','วันที่','รายละเอียด','เวลาบันทึก']];
-  data.forEach(r => rows.push([r.memoNum, r.name, r.position, r.dept, r.subject, formatThaiDate(r.date), r.desc||'', r.timestamp]));
+  const rows = [['เลขที่บันทึก','ชื่อ-สกุล','ตำแหน่ง','ฝ่าย','ฝ่าย/งานที่ขอ','เรื่อง','วันที่','รายละเอียด','เวลาบันทึก']];
+  data.forEach(r => rows.push([r.memoNum, r.name, r.position, r.dept, r.reqDept || r.dept, r.subject, formatThaiDate(r.date), r.desc||'', r.timestamp]));
   const ws = XLSX.utils.aoa_to_sheet(rows);
   const wb = XLSX.utils.book_new();
   XLSX.utils.book_append_sheet(wb, ws, 'บันทึกข้อความ');
@@ -4080,7 +4092,7 @@ async function buildSummaryPDF(report) {
           <td style="padding:6px 8px;font-weight:700;color:${cfg.color};font-family:'Kanit',sans-serif;">${r.memoNum}</td>
           <td style="padding:6px 8px;">${r.name}</td>
           <td style="padding:6px 8px;color:#6b7280;font-size:12px;">${r.position}</td>
-          <td style="padding:6px 8px;font-size:12px;word-break:break-word;">${r.subjects.length > 1 ? r.subjects.map((s,k)=>`${k+1}. ${s}`).join('<br>') : r.subjects[0]}</td>
+          <td style="padding:6px 8px;font-size:12px;word-break:break-word;">${r.subjects.length > 1 ? r.subjects.map((s,k)=>`${k+1}. ${s}<div style="font-size:10px;color:#9ca3af;margin:0 0 3px 12px;">(${r.subjectBy[k]})</div>`).join('') : r.subjects[0]}</td>
           <td style="padding:6px 8px;font-size:11px;color:#6b7280;white-space:nowrap;">${formatThaiDate(r.date)}</td>
         </tr>`).join('');
         const content = `
