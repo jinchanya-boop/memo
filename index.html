@@ -2537,6 +2537,7 @@ document.addEventListener('DOMContentLoaded', () => {
         <button class="btn btn-success btn-sm" onclick="exportExcel()">📊 Excel</button>
         <button class="btn btn-warning btn-sm" onclick="performBackup()">💾 สำรองข้อมูล (JSON)</button>
         <button class="btn btn-info btn-sm" onclick="openReportModal()">📄 สรุปรายงาน PDF</button>
+        <button class="btn btn-secondary btn-sm" onclick="openInsertMemo()" style="color:#7c3aed;border-color:#c4b5fd;">🔧 แทรกเลข / เพิ่มเรื่อง</button>
       </div>
     </div>
     <div class="stats-row">
@@ -2888,6 +2889,37 @@ document.addEventListener('DOMContentLoaded', () => {
     <div style="display:flex;gap:10px;">
       <button class="btn btn-primary" style="flex:1;" onclick="generateReportPDF()">⬇️ สร้างและดาวน์โหลด PDF</button>
       <button class="btn btn-secondary" onclick="closeReportModal()">ยกเลิก</button>
+    </div>
+  </div>
+</div>
+
+<!-- Insert Memo / Add Subject Modal (แอดมิน) -->
+<div class="overlay" id="insertMemoOverlay">
+  <div class="popup" style="max-width:540px;width:94%;text-align:left;padding:30px 28px;max-height:92vh;overflow-y:auto;">
+    <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:16px;">
+      <div style="font-family:'Kanit',sans-serif;font-size:19px;font-weight:700;color:var(--gray-800);">🔧 แทรกเลข / เพิ่มเรื่อง</div>
+      <button onclick="closeInsertMemo()" style="background:var(--gray-100);border:none;border-radius:8px;width:32px;height:32px;cursor:pointer;font-size:16px;color:var(--gray-500);">✕</button>
+    </div>
+    <div class="responsive-grid-2" style="margin-bottom:14px;">
+      <label class="period-btn"><input type="radio" name="im-mode" value="insert" checked onchange="onInsertMemoBaseChange()"><span class="period-icon">➕</span><span class="period-label">แทรกเลขใหม่</span><span style="font-size:11px;color:var(--gray-500);">เช่น ผง020/1/2570</span></label>
+      <label class="period-btn"><input type="radio" name="im-mode" value="subject" onchange="onInsertMemoBaseChange()"><span class="period-icon">📎</span><span class="period-label">เพิ่มเรื่องในเลขเดิม</span><span style="font-size:11px;color:var(--gray-500);">ใช้เลขเดียวกัน</span></label>
+    </div>
+    <div class="form-group" style="margin-bottom:10px;">
+      <label class="form-label" id="im-base-label">แทรกต่อจากเลขที่ <span class="req">*</span></label>
+      <input class="form-input" id="im-base" list="im-base-list" placeholder="พิมพ์หรือเลือก เช่น ผง020/2570" oninput="onInsertMemoBaseChange()" autocomplete="off">
+      <datalist id="im-base-list"></datalist>
+    </div>
+    <div id="im-base-info" style="display:none;background:linear-gradient(135deg,#f5f3ff,#eff6ff);border:1.5px dashed #c4b5fd;border-radius:10px;padding:10px 14px;margin-bottom:14px;font-size:13px;color:var(--gray-700);"></div>
+    <div class="form-grid">
+      <div class="form-group"><label class="form-label">ชื่อ-สกุล <span class="req">*</span></label><input class="form-input" id="im-name" type="text"></div>
+      <div class="form-group"><label class="form-label">ตำแหน่ง <span class="req">*</span></label><input class="form-input" id="im-position" type="text"></div>
+      <div class="form-group"><label class="form-label">วันที่ <span class="req">*</span></label><input class="form-input" id="im-date" type="date"></div>
+      <div class="form-group form-full"><label class="form-label">เรื่อง <span class="req">*</span></label><input class="form-input" id="im-subject" type="text" placeholder="ชื่อเรื่อง"></div>
+      <div class="form-group form-full"><label class="form-label">รายละเอียดเพิ่มเติม</label><textarea class="form-textarea" id="im-desc" style="min-height:60px;"></textarea></div>
+    </div>
+    <div style="display:flex;gap:10px;margin-top:18px;">
+      <button class="btn btn-primary" style="flex:1;" onclick="submitInsertMemo()">💾 บันทึก</button>
+      <button class="btn btn-secondary" onclick="closeInsertMemo()">ยกเลิก</button>
     </div>
   </div>
 </div>
@@ -3261,18 +3293,158 @@ let filteredRows = [];
 
 function updateAdminStats() {
   const data = loadData();
-  document.getElementById('stat-total').textContent = data.length;
+  document.getElementById('stat-total').textContent = countDocs(data);
   const todayStr = new Date().toISOString().split('T')[0];
-  document.getElementById('stat-today').textContent = data.filter(r => r.date === todayStr).length;
+  document.getElementById('stat-today').textContent = countDocs(data.filter(r => r.date === todayStr));
   document.getElementById('stat-year').textContent = getThaiBE();
   Object.entries(DEPT_CONFIG).forEach(([dept, cfg]) => {
     const el = document.getElementById(`cnt-${cfg.prefix}`);
-    if (el) el.textContent = data.filter(r => r.dept === dept).length;
+    if (el) el.textContent = countDocs(data.filter(r => r.dept === dept));
   });
   renderTable(data);
 }
 
+// ══════════════════════════════════════════
+// แทรกเลข / เพิ่มเรื่องในเลขเดิม (แอดมิน)
+// ══════════════════════════════════════════
+// "ผง020/2570" หรือ "ผง020/1/2570" → { prefix, main, mainStr, sub, year }
+function parseMemoNum(s) {
+  const m = String(s || '').trim().match(/^(\D+)(\d+)(?:\/(\d+))?\/(\d{4})$/);
+  if (!m) return null;
+  return { prefix: m[1], mainStr: m[2], main: parseInt(m[2], 10), sub: m[3] ? parseInt(m[3], 10) : 0, year: m[4] };
+}
+// จัดลำดับให้เลขแทรกและเรื่องที่เพิ่มอยู่ติดกับเลขหลักของมัน (ลำดับอื่นคงเดิม)
+function arrangeMemoRows(data) {
+  const groupOf = r => { const p = parseMemoNum(r.memoNum); return p ? p.prefix + p.main + '/' + p.year : null; };
+  const groupPos = {};
+  data.forEach((r, i) => {
+    const p = parseMemoNum(r.memoNum), g = groupOf(r);
+    if (p && !p.sub && groupPos[g] === undefined) groupPos[g] = i;
+  });
+  return data.map((r, i) => {
+    const p = parseMemoNum(r.memoNum), g = groupOf(r);
+    return { r, i, pos: (g && groupPos[g] !== undefined) ? groupPos[g] : i, sub: p ? p.sub : 0, id: Number(r.id) || 0 };
+  }).sort((a, b) => a.pos - b.pos || b.sub - a.sub || a.id - b.id || a.i - b.i).map(x => x.r);
+}
+
+// นับจำนวนฉบับตามเลขที่ — เลขเดียวกันหลายเรื่องนับเป็น 1 ฉบับ
+function countDocs(rows) {
+  return new Set(rows.map(r => r.memoNum ? 'm:' + String(r.memoNum).trim() : 'id:' + r.id)).size;
+}
+// รวมแถวที่เลขเดียวกันเป็นแถวเดียว เก็บชื่อเรื่องทุกเรื่องไว้ใน subjects
+function mergeSameNumber(rows) {
+  const out = [], byNum = {};
+  rows.forEach(r => {
+    const k = String(r.memoNum || '').trim();
+    if (k && byNum[k]) { byNum[k].items.push(r); return; }
+    const g = { ...r, items: [r] }; out.push(g); if (k) byNum[k] = g;
+  });
+  out.forEach(g => {
+    g.items.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0));
+    const uniq = arr => [...new Set(arr.filter(Boolean))].join(', ');
+    g.name = uniq(g.items.map(x => x.name));
+    g.position = uniq(g.items.map(x => x.position));
+    g.date = g.items[0].date;
+    g.subjects = g.items.map(x => x.subject || '-');
+  });
+  return out;
+}
+
+function getInsertMode() { return document.querySelector('input[name="im-mode"]:checked').value; }
+
+function findBaseMemo(base) {
+  // เลขเดียวกันอาจมีหลายเรื่อง → ใช้รายการแรกที่ออกเลขนี้ (id น้อยสุด)
+  const hits = loadData().filter(r => String(r.memoNum).trim() === base);
+  return hits.sort((a, b) => (Number(a.id) || 0) - (Number(b.id) || 0))[0] || null;
+}
+
+function openInsertMemo() {
+  if (!isAdminLoggedIn()) {
+    const pwd = prompt('🔐 เฉพาะผู้ดูแลระบบ\nกรุณาใส่รหัสผ่าน:');
+    if (pwd === null) return;
+    if (pwd !== getAdminPwd()) { showToast('รหัสผ่านไม่ถูกต้อง', 'error'); return; }
+    sessionStorage.setItem('adminAuth', 'true');
+  }
+  ['im-base','im-name','im-position','im-subject','im-desc'].forEach(id => document.getElementById(id).value = '');
+  document.getElementById('im-date').value = new Date().toISOString().split('T')[0];
+  document.querySelector('input[name="im-mode"][value="insert"]').checked = true;
+  onInsertMemoBaseChange();
+  document.getElementById('insertMemoOverlay').classList.add('show');
+}
+function closeInsertMemo() { document.getElementById('insertMemoOverlay').classList.remove('show'); }
+
+function onInsertMemoBaseChange() {
+  const mode = getInsertMode();
+  document.getElementById('im-base-label').innerHTML = (mode === 'insert' ? 'แทรกต่อจากเลขที่' : 'เพิ่มเรื่องในเลขที่') + ' <span class="req">*</span>';
+  // รายการเลขให้เลือก: แทรกได้เฉพาะเลขหลัก, เพิ่มเรื่องได้ทุกเลข
+  const nums = [...new Set(arrangeMemoRows(loadData()).map(r => String(r.memoNum).trim()))]
+    .filter(n => mode === 'subject' || (parseMemoNum(n) && !parseMemoNum(n).sub));
+  document.getElementById('im-base-list').innerHTML = nums.map(n => `<option value="${n}">`).join('');
+
+  const base = document.getElementById('im-base').value.trim();
+  const info = document.getElementById('im-base-info');
+  if (!base) { info.style.display = 'none'; return; }
+  const rec = findBaseMemo(base);
+  info.style.display = 'block';
+  if (!rec) { info.innerHTML = '<span style="color:#ef4444;">❌ ไม่พบเลขที่นี้ในระบบ</span>'; return; }
+  let resultNum = base;
+  if (mode === 'insert') {
+    const p = parseMemoNum(base);
+    if (!p || p.sub) { info.innerHTML = '<span style="color:#ef4444;">❌ แทรกได้เฉพาะต่อจากเลขหลัก เช่น ผง020/2570</span>'; return; }
+    let maxSub = 0;
+    loadData().forEach(r => { const q = parseMemoNum(r.memoNum); if (q && q.sub && q.prefix === p.prefix && q.main === p.main && q.year === p.year) maxSub = Math.max(maxSub, q.sub); });
+    resultNum = `${p.prefix}${p.mainStr}/${maxSub + 1}/${p.year}`;
+  } else {
+    // เพิ่มเรื่องในเลขเดิม: ใช้ข้อมูลผู้ขอจากเลขเดิมเป็นค่าเริ่มต้น
+    document.getElementById('im-name').value = rec.name || '';
+    document.getElementById('im-position').value = rec.position || '';
+  }
+  if (rec.date) document.getElementById('im-date').value = rec.date;
+  info.innerHTML = `<div><b>${rec.memoNum}</b> — ${rec.dept}</div>
+    <div style="color:var(--gray-500);font-size:12px;">${rec.name} | ${rec.subject} | ${formatThaiDate(rec.date)}</div>
+    <div style="margin-top:6px;">เลขที่จะได้: <b style="color:#7c3aed;font-family:'Kanit',sans-serif;font-size:16px;">${resultNum}</b></div>`;
+}
+
+async function submitInsertMemo() {
+  const mode     = getInsertMode();
+  const base     = document.getElementById('im-base').value.trim();
+  const name     = document.getElementById('im-name').value.trim();
+  const position = document.getElementById('im-position').value.trim();
+  const date     = document.getElementById('im-date').value;
+  const subject  = document.getElementById('im-subject').value.trim();
+  const desc     = document.getElementById('im-desc').value.trim();
+  if (!base || !name || !position || !date || !subject) { showToast('กรุณากรอกข้อมูลที่จำเป็นให้ครบถ้วน', 'error'); return; }
+  const rec = findBaseMemo(base);
+  if (!rec) { showToast('ไม่พบเลขที่ ' + base + ' ในระบบ', 'error'); return; }
+  if (mode === 'insert' && (!parseMemoNum(base) || parseMemoNum(base).sub)) { showToast('แทรกได้เฉพาะต่อจากเลขหลัก', 'error'); return; }
+  if (!GAS_URL) { showToast('ยังไม่ได้เชื่อมต่อ Google Sheets', 'error'); return; }
+
+  showLoading(mode === 'insert' ? 'กำลังออกเลขแทรก...' : 'กำลังเพิ่มเรื่อง...');
+  const record = { id: Date.now(), baseMemoNum: base, name, position, dept: rec.dept, subject, desc, date, timestamp: new Date().toLocaleString('th-TH') };
+  let json = null;
+  try {
+    const res = await fetch(GAS_URL, { method:'POST', body: JSON.stringify({ action: mode === 'insert' ? 'insertMemo' : 'addSubject', record, token: SECRET_TOKEN }), headers:{'Content-Type':'text/plain'} });
+    json = await res.json();
+  } catch (e) { console.error('[insertMemo]', e); }
+  if (!json || json.status !== 'ok' || !json.record) {
+    hideLoading();
+    showToast('บันทึกไม่สำเร็จ: ' + ((json && json.msg) || 'เชื่อมต่อ Google Sheets ไม่ได้'), 'error');
+    return;
+  }
+  const saved = { ...json.record, id: String(json.record.id) };
+  delete saved.baseMemoNum;
+  const data = loadData(); data.unshift(saved); saveData(data);
+  currentResult = saved;
+  hideLoading();
+  closeInsertMemo();
+  updateAdminStats();
+  document.getElementById('popupMemoNum').textContent = saved.memoNum;
+  document.getElementById('popupSubject').textContent = `เรื่อง: ${subject}`;
+  document.getElementById('successOverlay').classList.add('show');
+}
+
 function renderTable(data) {
+  data = arrangeMemoRows(data);
   filteredRows = data;
   const tbody = document.getElementById('tableBody');
   const empty = document.getElementById('emptyState');
@@ -3699,7 +3871,7 @@ function getReportData() {
   let data = [];
   if (window.currentReportSystem === 'order') data = loadOrderData();
   else if (window.currentReportSystem === 'book') data = loadBookData();
-  else data = loadData();
+  else data = arrangeMemoRows(loadData());
   if (depts.length < 4) data = data.filter(r => depts.includes(r.dept));
   if (period === 'daily') {
     const raw = document.getElementById('rp-date')?.value || new Date().toISOString().split('T')[0];
@@ -3731,8 +3903,8 @@ function updateReportPreview() {
   try {
     const { label, data } = getReportData();
     const depts = getSelectedDepts();
-    const summary = depts.map(d => `${d}: <b>${data.filter(r=>r.dept===d).length} ฉบับ</b>`).join(' &nbsp;|&nbsp; ');
-    box.innerHTML = `<div style="font-weight:600;color:var(--pink-700);margin-bottom:4px;">📋 ${label||'—'}</div><div style="margin-bottom:4px;">${summary||'—'}</div><div style="color:var(--gray-500);">รวม <b style="color:var(--gray-800)">${data.length} ฉบับ</b></div>`;
+    const summary = depts.map(d => `${d}: <b>${countDocs(data.filter(r=>r.dept===d))} ฉบับ</b>`).join(' &nbsp;|&nbsp; ');
+    box.innerHTML = `<div style="font-weight:600;color:var(--pink-700);margin-bottom:4px;">📋 ${label||'—'}</div><div style="margin-bottom:4px;">${summary||'—'}</div><div style="color:var(--gray-500);">รวม <b style="color:var(--gray-800)">${countDocs(data)} ฉบับ</b></div>`;
   } catch { box.innerHTML = 'กรุณาเลือกช่วงเวลา'; }
 }
 async function generateReportPDF() {
@@ -3752,12 +3924,12 @@ async function buildSummaryPDF(report) {
     'อื่นๆ':           { prefix:'อื่น', color:'#6b7280', bg:'#f3f4f6', border:'#9ca3af' }
   };
   const selectedDepts = getSelectedDepts();
-  const total = report.data.length;
+  const total = countDocs(report.data);
   const mainDepts = ['ฝ่ายวิชาการ','ฝ่ายบุคคล','ฝ่ายงบประมาณ','ฝ่ายบริหารทั่วไป','งานแผนงาน'];
   const deptStats = Object.keys(DEPT_CFG).map(d => {
     let count = 0;
-    if (d === 'อื่นๆ') count = report.data.filter(r => !mainDepts.includes(r.dept)).length;
-    else count = report.data.filter(r => r.dept === d).length;
+    if (d === 'อื่นๆ') count = countDocs(report.data.filter(r => !mainDepts.includes(r.dept)));
+    else count = countDocs(report.data.filter(r => r.dept === d));
     return { dept:d, ...DEPT_CFG[d], count };
   });
   const maxCount  = Math.max(...deptStats.map(d=>d.count), 1);
@@ -3897,7 +4069,7 @@ async function buildSummaryPDF(report) {
     await renderPage(pageShell(page1), true);
 
     for (const dept of selectedDepts) {
-      const deptData = report.data.filter(r => r.dept === dept);
+      const deptData = mergeSameNumber(report.data.filter(r => r.dept === dept));
       if (!deptData.length) continue;
       const cfg = DEPT_CFG[dept];
       const ROWS = 22;
@@ -3908,7 +4080,7 @@ async function buildSummaryPDF(report) {
           <td style="padding:6px 8px;font-weight:700;color:${cfg.color};font-family:'Kanit',sans-serif;">${r.memoNum}</td>
           <td style="padding:6px 8px;">${r.name}</td>
           <td style="padding:6px 8px;color:#6b7280;font-size:12px;">${r.position}</td>
-          <td style="padding:6px 8px;font-size:12px;word-break:break-word;">${r.subject||'-'}</td>
+          <td style="padding:6px 8px;font-size:12px;word-break:break-word;">${r.subjects.length > 1 ? r.subjects.map((s,k)=>`${k+1}. ${s}`).join('<br>') : r.subjects[0]}</td>
           <td style="padding:6px 8px;font-size:11px;color:#6b7280;white-space:nowrap;">${formatThaiDate(r.date)}</td>
         </tr>`).join('');
         const content = `
